@@ -211,6 +211,15 @@ def names(path):
     return {"group": folder, "season": int(m[1]), "ep": int(m[2]), "ep2": int(m[3]) if m[3] else None, "title": title}
 
 
+def pretty(path):
+    """Nur für die Anzeige: ohne Datenbank-IDs und Qualitätsangaben."""
+    n = names(path)
+    n["group"] = re.sub(r"\s*[\[{](?:tvdb|tmdb|imdb|anidb)[^\]}]*[\]}]", "", n["group"], flags=re.I).strip() or n["group"]
+    if n["ep"] is not None:
+        n["title"] = re.sub(r"(?:^|\s+-\s+)(?:blu-?ray|web|hdtv|sdtv|dvd|remux)[-_ .\w]*\d{3,4}p[-_ .\w]*$", "", n["title"], flags=re.I)
+    return n
+
+
 def ep_key(path):
     n = names(path)
     if n["ep"] is None:
@@ -361,7 +370,7 @@ def listing():
         o = {"path": d["path"], "lib": d["lib"], "status": st, "codec": codec, "src": src or [], "audio": d["audio"],
              "video": d["video"], "size": d["size"], "old": d.get("old"), "new": d.get("new"),
              "at": (d.get("done_at") or d.get("report_at") or d["first_seen"]) if d["converted"] else (d.get("last") or None),
-             "age": d.get("age"), "error": d.get("error"), "queued": d["decision"] == "Queued", **names(d["path"])}
+             "age": d.get("age"), "error": d.get("error"), "queued": d["decision"] == "Queued", **pretty(d["path"])}
         if st == "wait":
             limit = d.get("max") or MAX_DAYS
             if d.get("age") is not None and d.get("report_at"):

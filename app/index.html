@@ -32,6 +32,7 @@ h1{font-size:28px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.02em
 #bar .wait{opacity:.55}
 #tools{display:grid;grid-template-columns:2fr repeat(4,1fr);gap:8px;margin:14px 0 22px}
 #tools>*{min-width:0;width:100%;height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+#tools .on{border:2px solid var(--hd);font-weight:600}#clear{margin:0 0 14px}
 .sum{color:var(--soft);margin:0 0 10px;font-size:15px}
 .show{background:var(--panel);padding:14px 16px;margin-bottom:2px}
 .show h2{font-size:17px;margin:0 0 8px;display:flex;justify-content:space-between;gap:12px;font-weight:600}
@@ -66,7 +67,7 @@ h1{font-size:28px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.02em
 <select id="time" aria-label="Zeitraum"><option value="">Jederzeit</option><option value="1">Letzte 24 Stunden</option><option value="7">Letzte 7 Tage</option><option value="30">Letzte 30 Tage</option></select>
 <select id="view" aria-label="Ansicht"><option value="shows">Nach Serie</option><option value="new">Neueste zuerst</option><option value="due">Nach Frist</option><option value="saved">Größte Ersparnis</option></select>
 </div>
-<p class="sum" id="sum"></p><div id="list"></div><button class="btn" id="more" hidden>Mehr anzeigen</button>
+<button class="btn" id="clear" hidden></button><p class="sum" id="sum"></p><div id="list"></div><button class="btn" id="more" hidden>Mehr anzeigen</button>
 </main><script>
 const $=i=>document.getElementById(i),DONE=['hd','nohd','unknown'];
 const L={done:'Alle fertigen',hd:'Mit DTS/HD-Ton',nohd:'Ohne DTS',wait:'Wartet auf DTS',due:'Frist abgelaufen',queued:'In Warteschlange',error:'Fehler',unknown:'Quelle unbekannt',skip:'Nicht nötig',all:'Alles'};
@@ -110,6 +111,8 @@ function render(){
   $('bar').innerHTML=['hd','nohd','unknown','queued','wait','error'].filter(k=>cnt[k]).map(k=>`<i class="${k}" style="flex:${cnt[k]};background:var(--k)"></i>`).join('');
   const hit=pool.filter(f=>inS(f,F.status)),saved=hit.reduce((s,f)=>s+(f.old&&f.new?f.old-f.new:0),0);
   $('sum').textContent=files.length?`${hit.length.toLocaleString('de-DE')} ${hit.length===1?'Datei':'Dateien'}${saved>0?`, ${gb(saved)} gespart`:''}`:'';
+  const act=['q','lib','codec','time'].filter(k=>F[k]);for(const k of ['q','lib','codec','time'])$(k).classList.toggle('on',!!F[k]);
+  $('clear').hidden=!act.length;$('clear').textContent='Filter aufheben: '+act.map(k=>k==='q'?`„${F.q}“`:$(k).selectedOptions[0]?.textContent).join(', ');
   let total=0,html='';
   if(F.view==='shows'){
     const want=new Set(hit.map(f=>f.lib+'|'+f.group)),g=new Map();
@@ -143,6 +146,7 @@ $('status').onclick=e=>{const b=e.target.closest('button');if(b){F.status=b.data
 $('list').onclick=e=>{const b=e.target.closest('.cell');if(b){const p=files[b.dataset.p].path;openPath=openPath===p?null:p;render();document.querySelector(`[data-p="${b.dataset.p}"]`)?.focus({preventScroll:true})}
   if(e.target.id==='reset'){Object.assign(F,{status:'done',q:'',lib:'',codec:'',time:''});options();render()}};
 for(const k of ['q','lib','codec','time','view'])$(k).addEventListener(k==='q'?'input':'change',e=>{F[k]=e.target.value;limit=80;render()});
+$('clear').onclick=()=>{Object.assign(F,{q:'',lib:'',codec:'',time:''});limit=80;options();render()};
 $('more').onclick=()=>{limit+=80;render()};
 $('refresh').onclick=async()=>{$('refresh').disabled=true;await fetch('api/sync',{method:'POST'}).catch(()=>{});poll()};
 load();setInterval(()=>{if(!document.hidden&&!polling)load()},120000);
