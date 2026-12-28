@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tdarr fertig</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M1 3h4v10H1zM6 3h4v10H6z' fill='%232f74d0'/><path d='M11 3h4v10h-4z' fill='%23e39a1f'/></svg>">
+<style>
+:root{color-scheme:light dark;--bg:#e9edf4;--panel:#fff;--ink:#1a2340;--soft:#56607d;--line:#cbd3e2;
+--hd:#2466c4;--nohd:#d98a0b;--wait:#7a86a6;--unknown:#9aa3b8;--error:#c2255c;--queued:#3f8f86;--skip:#c3cad8;--track:#eef1f7}
+@media(prefers-color-scheme:dark){:root{--bg:#1a2036;--panel:#232a45;--ink:#eaeefa;--soft:#a4aecb;--line:#3a4468;
+--hd:#6aa5ff;--nohd:#f2b04a;--wait:#8f9bc0;--unknown:#6c7797;--error:#ff7ba6;--queued:#66c2b6;--skip:#465074;--track:#2d3555}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Avenir Next","Segoe UI Variable Text","Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1080px;margin:auto;padding:20px 16px 80px}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--hd);outline-offset:2px}
+header{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:28px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.02em}
+#sync{color:var(--soft);font-size:14px;margin:4px 0 0}
+.btn{background:none;border:1px solid var(--line);border-radius:6px;padding:9px 14px;cursor:pointer}
+.btn:hover{border-color:var(--ink)} .btn:disabled{opacity:.5;cursor:default}
+#error{background:var(--panel);border-left:5px solid var(--error);padding:10px 14px;margin:16px 0 0}
+#bar{display:flex;height:14px;margin:20px 0 10px;gap:2px}
+#bar i{min-width:3px}
+#status{display:flex;flex-wrap:wrap;gap:6px}
+#status button{display:flex;align-items:center;gap:8px;background:none;border:1px solid transparent;border-radius:6px;padding:8px 11px;cursor:pointer;min-height:42px}
+#status button:hover{border-color:var(--line)}
+#status button[aria-pressed=true]{background:var(--panel);border-color:var(--ink);font-weight:600}
+#status b{font-weight:400;color:var(--soft)}
+.c{display:inline-block;width:14px;height:18px;flex:none;border-radius:2px;background:var(--k);border:2px solid var(--k)}
+.hd{--k:var(--hd)}.nohd{--k:var(--nohd)}.wait{--k:var(--wait)}.unknown{--k:var(--unknown)}.error{--k:var(--error)}.queued{--k:var(--queued)}.skip{--k:var(--skip)}
+.c.wait,.c.due,.c.queued{background:none}.c.due{--k:var(--nohd);border-style:dashed}
+#bar .wait{opacity:.55}
+#tools{display:grid;grid-template-columns:2fr repeat(4,1fr);gap:8px;margin:14px 0 22px}
+#tools>*{min-width:0;width:100%;height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.sum{color:var(--soft);margin:0 0 10px;font-size:15px}
+.show{background:var(--panel);padding:14px 16px;margin-bottom:2px}
+.show h2{font-size:17px;margin:0 0 8px;display:flex;justify-content:space-between;gap:12px;font-weight:600}
+.show h2 span{color:var(--soft);font-weight:400;font-size:14px;white-space:nowrap}
+.season{display:flex;gap:12px;margin:6px 0}.season>span{width:30px;flex:none;color:var(--soft);font-size:14px;padding-top:5px}
+.cells{display:flex;flex-wrap:wrap;gap:3px}
+.cell{width:30px;height:32px;padding:0;font-size:12px;border:2px solid var(--k);background:var(--k);color:var(--on,#fff);border-radius:3px;cursor:pointer}
+.cell.wait,.cell.queued{background:none;color:var(--ink)} .cell.due{--k:var(--nohd);border-style:dashed}
+.cell.nohd,.cell.skip,.cell.unknown{--on:#1a2036}
+@media(prefers-color-scheme:dark){.cell{--on:#1a2036}.cell.skip,.cell.unknown{--on:#fff}}
+.cell.dim{opacity:.16}.cell[aria-expanded=true]{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ink)}
+.row{background:var(--panel);margin-bottom:2px;padding:12px 16px;display:grid;grid-template-columns:14px 1fr auto;gap:4px 12px;align-items:start}
+.row .c{margin-top:3px}.row p{margin:0;overflow-wrap:anywhere}.row .meta{color:var(--soft);font-size:14px}
+.row time,.when{color:var(--soft);font-size:14px;white-space:nowrap;text-align:right}
+.detail{background:var(--track);padding:12px 14px;margin:10px 0 4px;border-left:5px solid var(--k)}
+.detail p{margin:0 0 6px;overflow-wrap:anywhere}.detail .path{color:var(--soft);font-size:13px;margin:8px 0 0}
+.tracks{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:14px;margin-top:4px}
+.t{background:var(--track);border-radius:3px;padding:1px 7px}.detail .t{background:var(--panel)}.t.good{outline:1.5px solid var(--hd);outline-offset:-1.5px;font-weight:600}
+.arrow{color:var(--soft);padding:0 3px}
+.empty{background:var(--panel);padding:36px 20px;text-align:center;color:var(--soft)}
+#more{display:block;margin:16px auto}
+@media(max-width:720px){#tools{grid-template-columns:1fr 1fr}#tools input{grid-column:1/-1}.row{grid-template-columns:14px 1fr}.row time{grid-column:2;text-align:left}.show{padding:12px}}
+</style></head><body><main>
+<header><div><h1>Tdarr fertig</h1><p id="sync" role="status">Lädt …</p></div><button class="btn" id="refresh">Jetzt abgleichen</button></header>
+<p id="error" hidden></p>
+<div id="bar" aria-hidden="true"></div>
+<div id="status" role="group" aria-label="Status filtern"></div>
+<div id="tools">
+<input type="search" id="q" placeholder="Serie, Folge oder Datei suchen" aria-label="Suchen">
+<select id="lib" aria-label="Bibliothek"></select>
+<select id="codec" aria-label="Ton vorher"></select>
+<select id="time" aria-label="Zeitraum"><option value="">Jederzeit</option><option value="1">Letzte 24 Stunden</option><option value="7">Letzte 7 Tage</option><option value="30">Letzte 30 Tage</option></select>
+<select id="view" aria-label="Ansicht"><option value="shows">Nach Serie</option><option value="new">Neueste zuerst</option><option value="due">Nach Frist</option><option value="saved">Größte Ersparnis</option></select>
+</div>
+<p class="sum" id="sum"></p><div id="list"></div><button class="btn" id="more" hidden>Mehr anzeigen</button>
+</main><script>
+const $=i=>document.getElementById(i),DONE=['hd','nohd','unknown'];
+const L={done:'Alle fertigen',hd:'Mit DTS/HD-Ton',nohd:'Ohne DTS',wait:'Wartet auf DTS',due:'Frist abgelaufen',queued:'In Warteschlange',error:'Fehler',unknown:'Quelle unbekannt',skip:'Nicht nötig',all:'Alles'};
+const F={status:'done',q:'',lib:'',codec:'',time:'',view:'shows'};
+new URLSearchParams(location.hash.slice(1)).forEach((v,k)=>{if(k in F)F[k]=v});if(!L[F.status])F.status='done';
+let files=[],onlyGer=true,limit=80,openPath=null,polling=0;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const cn=c=>({dts:'DTS',truehd:'TrueHD',flac:'FLAC',aac:'AAC',ac3:'AC3',eac3:'E-AC3',opus:'Opus',av1:'AV1',hevc:'HEVC',h264:'H.264'}[c]||(c.startsWith('pcm_')?'PCM':c.toUpperCase()));
+const ln=l=>({ger:'DE',deu:'DE',de:'DE',jpn:'JA',ja:'JA',eng:'EN',en:'EN',und:'?'}[l]||l.toUpperCase());
+const good=c=>['dts','truehd','flac'].includes(c)||c.startsWith('pcm_');
+const gb=n=>n.toLocaleString('de-DE',{maximumFractionDigits:n<10?2:0})+' GB';
+const dt=t=>new Date(t).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'});
+const n2=n=>String(n).padStart(2,'0');
+const late=f=>f.status==='wait'&&f.due&&f.due<=Date.now();
+const epn=f=>f.ep==null?'':`S${n2(f.season)}E${n2(f.ep)}${f.ep2?'-E'+n2(f.ep2):''}`;
+const inS=(f,s)=>s==='all'||(s==='done'?DONE.includes(f.status):s==='due'?late(f):f.status===s);
+const cls=f=>f.status+(late(f)?' due':'');
+const codecKey=f=>f.codec?(f.codec.startsWith('pcm_')?'pcm_':f.codec):'';
+function base(f){
+  if(F.lib&&f.lib!==F.lib)return 0;if(F.codec&&codecKey(f)!==F.codec)return 0;
+  if(F.time&&!(f.at&&f.at>Date.now()-F.time*864e5))return 0;
+  if(F.q){const h=(f.path+' '+epn(f)).toLowerCase();if(!F.q.toLowerCase().split(/\s+/).every(w=>h.includes(w)))return 0}return 1}
+const tracks=(a,hl)=>a.map(t=>`<span class="t${hl&&good(t.c)&&(!onlyGer||ln(t.l)==='DE')?' good':''}">${esc(ln(t.l))} ${esc(cn(t.c))}</span>`).join('');
+function flow(f){
+  if(!DONE.includes(f.status))return `<div class="tracks">${tracks(f.audio,1)}</div>`;
+  const b=f.src.length?tracks(f.src,1):f.codec?`<span class="t good">${esc(cn(f.codec))}</span>`:'<span class="t">unbekannt</span>';
+  return `<div class="tracks">${b}<span class="arrow" aria-label="wurde zu">▸</span>${tracks(f.audio)}</div>`}
+function note(f){
+  if(f.status==='wait'){if(!f.due)return 'Wartet auf deutschen HD-Ton';const d=Math.ceil((f.due-Date.now())/864e5);
+    return d>0?`Noch ${d} ${d===1?'Tag':'Tage'} bis zur Konvertierung ohne DTS (${dt(f.due)})`:f.queued?'Frist abgelaufen, steht schon in der Warteschlange':'Frist abgelaufen. In Tdarr neu einreihen, dann wird sie konvertiert.'}
+  const a=[];if(f.status==='nohd')a.push(f.age!=null?`Ohne DTS nach ${f.age} Tagen konvertiert`:'Ohne DTS konvertiert');
+  if(f.status==='unknown')a.push('Kein Job-Log mehr vorhanden, Ton vorher nicht feststellbar');
+  if(f.status==='error')a.push(f.error||'Fehlgeschlagen, Grund steht im Tdarr-Job-Log');
+  if(f.old&&f.new)a.push(`${gb(f.old)} auf ${gb(f.new)}`);else if(f.size)a.push(gb(f.size));return a.join(', ')}
+const when=f=>f.at?dt(f.at):'';
+const detail=f=>`<div class="detail ${cls(f)}"><p><strong>${esc(epn(f))} ${esc(f.title)}</strong></p><p>${esc(late(f)?L.due:L[f.status])}${when(f)?', '+when(f):''}</p><p>${esc(note(f))}</p>${flow(f)}<p class="path">${esc(f.path)}</p></div>`;
+const row=f=>`<article class="row"><i class="c ${cls(f)}" title="${L[f.status]}"></i><div><p><strong>${esc(f.group)}</strong> ${esc(epn(f))} ${f.title!==f.group?esc(f.title):''}</p><p class="meta">${esc(note(f))}</p>${flow(f)}</div><time>${when(f)}</time></article>`;
+function render(){
+  const pool=files.filter(base),cnt={};for(const k in L)cnt[k]=pool.filter(f=>inS(f,k)).length;
+  $('status').innerHTML=Object.keys(L).filter(k=>cnt[k]||k===F.status||['done','hd','nohd','wait'].includes(k)).map(k=>`<button data-s="${k}" aria-pressed="${k===F.status}">${['done','all'].includes(k)?'':`<i class="c ${k}"></i>`}${L[k]} <b>${cnt[k].toLocaleString('de-DE')}</b></button>`).join('');
+  $('bar').innerHTML=['hd','nohd','unknown','queued','wait','error'].filter(k=>cnt[k]).map(k=>`<i class="${k}" style="flex:${cnt[k]};background:var(--k)"></i>`).join('');
+  const hit=pool.filter(f=>inS(f,F.status)),saved=hit.reduce((s,f)=>s+(f.old&&f.new?f.old-f.new:0),0);
+  $('sum').textContent=files.length?`${hit.length.toLocaleString('de-DE')} ${hit.length===1?'Datei':'Dateien'}${saved>0?`, ${gb(saved)} gespart`:''}`:'';
+  let total=0,html='';
+  if(F.view==='shows'){
+    const want=new Set(hit.map(f=>f.lib+'|'+f.group)),g=new Map();
+    for(const f of files){const k=f.lib+'|'+f.group;if(want.has(k)){if(!g.has(k))g.set(k,[]);g.get(k).push(f)}}
+    const set=new Set(hit),shows=[...g.values()].sort((a,b)=>a[0].group.localeCompare(b[0].group,'de',{numeric:true}));total=shows.length;
+    html=shows.slice(0,limit).map(s=>{const m=s.filter(f=>set.has(f)).length,se=new Map();s.sort((a,b)=>(a.season??-1)-(b.season??-1)||(a.ep??0)-(b.ep??0));
+      for(const f of s){if(!se.has(f.season))se.set(f.season,[]);se.get(f.season).push(f)}
+      return `<section class="show"><h2>${esc(s[0].group)}<span>${m} von ${s.length}</span></h2>${[...se].map(([n,e])=>{const o=e.find(f=>f.path===openPath);
+        return `<div class="season"><span>${n==null?'':'S'+n2(n)}</span><div class="cells">${e.map(f=>`<button class="cell ${cls(f)}${set.has(f)?'':' dim'}" data-p="${files.indexOf(f)}" aria-expanded="${f===o}" aria-label="${esc(epn(f)||f.title)}: ${late(f)?L.due:L[f.status]}" title="${esc(epn(f)+' '+f.title)}: ${L[f.status]}">${f.ep??'▸'}</button>`).join('')}</div></div>${o?detail(o):''}`}).join('')}</section>`}).join('');
+  }else{
+    const sv=f=>f.old&&f.new?f.old-f.new:-1e9;
+    hit.sort(F.view==='due'?(a,b)=>(a.due||9e15)-(b.due||9e15):F.view==='saved'?(a,b)=>sv(b)-sv(a):(a,b)=>(b.at||0)-(a.at||0));total=hit.length;html=hit.slice(0,limit).map(row).join('')}
+  $('list').innerHTML=html||(files.length?'<div class="empty">Keine Datei passt zu diesen Filtern. <button class="btn" id="reset">Filter zurücksetzen</button></div>':'<div class="empty">Noch keine Dateien. Nach dem ersten Abgleich mit Tdarr erscheinen sie hier.</div>');
+  $('more').hidden=total<=limit;
+  history.replaceState(0,'','#'+new URLSearchParams(Object.entries(F).filter(([k,v])=>v&&v!=={status:'done',view:'shows'}[k])))}
+function options(){
+  const fill=(id,first,vals)=>{if(F[id]&&!vals.some(v=>v[0]===F[id]))vals.push([F[id],F[id]]);$(id).innerHTML=`<option value="">${first}</option>`+vals.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('');$(id).value=F[id]};
+  fill('lib','Alle Bibliotheken',[...new Set(files.map(f=>f.lib))].sort().map(v=>[v,v]));
+  fill('codec','Jeder Ton vorher',[...new Set(files.map(codecKey).filter(Boolean))].sort().map(v=>[v,cn(v)+' vorher']));
+  for(const k of ['q','time','view'])$(k).value=F[k]}
+function showSync(s){
+  $('sync').textContent=s.running?(s.total?`${s.phase}: ${s.done} von ${s.total}`:s.phase+' …'):s.last_ok?'Abgeglichen am '+new Date(s.last_ok).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'}):'Noch kein Abgleich';
+  $('refresh').disabled=s.running;$('error').hidden=!s.error;$('error').textContent=s.error||''}
+async function load(){
+  try{const r=await(await fetch('api/files')).json();files=r.files;onlyGer=r.only_german;showSync(r.sync);options();render();if(r.sync.running)poll()}
+  catch(e){$('error').hidden=false;$('error').textContent='Die Übersicht antwortet nicht. Läuft der Container noch?'}}
+async function poll(){if(polling)return;polling=1;let n=0;
+  for(;;){await new Promise(r=>setTimeout(r,1500));let s;try{s=await(await fetch('api/state')).json()}catch(e){break}showSync(s);if(!s.running)break;if(++n%10===0)break}
+  polling=0;load()}
+$('status').onclick=e=>{const b=e.target.closest('button');if(b){F.status=b.dataset.s;limit=80;openPath=null;render()}};
+$('list').onclick=e=>{const b=e.target.closest('.cell');if(b){const p=files[b.dataset.p].path;openPath=openPath===p?null:p;render();document.querySelector(`[data-p="${b.dataset.p}"]`)?.focus({preventScroll:true})}
+  if(e.target.id==='reset'){Object.assign(F,{status:'done',q:'',lib:'',codec:'',time:''});options();render()}};
+for(const k of ['q','lib','codec','time','view'])$(k).addEventListener(k==='q'?'input':'change',e=>{F[k]=e.target.value;limit=80;render()});
+$('more').onclick=()=>{limit+=80;render()};
+$('refresh').onclick=async()=>{$('refresh').disabled=true;await fetch('api/sync',{method:'POST'}).catch(()=>{});poll()};
+load();setInterval(()=>{if(!document.hidden&&!polling)load()},120000);
+</script></body></html>

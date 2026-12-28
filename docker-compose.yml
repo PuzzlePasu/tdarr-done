@@ -1,0 +1,21 @@
+services:
+  tdarr-done:
+    image: ghcr.io/puzzlepasu/tdarr-done:latest
+    container_name: tdarr-done
+    restart: unless-stopped
+    user: "99:100"
+    ports:
+      - "8095:8095"
+    environment:
+      TZ: Europe/Berlin
+      TDARR_URL: "http://DEINE-TDARR-IP:8265"
+      TDARR_API_KEY: ""        # nur nötig, wenn in Tdarr die Anmeldung aktiv ist
+      SYNC_MINUTES: "15"
+      WAIT_DAYS: "100"         # wie maxDays im Flow
+      ONLY_GERMAN: "true"      # wie onlyGerman im Flow
+    volumes:
+      - ./data:/data
+    networks: [dockernet]
+networks:
+  dockernet:
+    external: true
