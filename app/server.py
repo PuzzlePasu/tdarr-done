@@ -1,5 +1,5 @@
-"""Tdarr-Übersicht: liest Tdarr nur lesend aus und merkt sich, mit welchem Ton konvertiert wurde."""
-import gzip, json, os, re, sqlite3, threading, time, traceback, urllib.error, urllib.request
+"""Tdarr-Übersicht: liest Tdarr nur lesend aus, merkt sich den Ton vor der Konvertierung und stößt Suchen in Sonarr an."""
+import gzip, json, os, queue, re, sqlite3, threading, time, traceback, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -13,6 +13,13 @@ MAX_DAYS = int(E("WAIT_DAYS", "100"))
 ONLY_GERMAN = E("ONLY_GERMAN", "true").lower() in ("1", "true", "yes", "ja")
 TARGET_VIDEO = E("TARGET_VIDEO", "av1").lower()
 TARGET_AUDIO = E("TARGET_AUDIO", "opus").lower()
+SONARR_URL = E("SONARR_URL", "").strip().rstrip("/")
+if SONARR_URL and "://" not in SONARR_URL:
+    SONARR_URL = "http://" + SONARR_URL
+SONARR_KEY = E("SONARR_API_KEY", "").strip()
+SONARR = bool(SONARR_URL and SONARR_KEY)
+SEARCH_AFTER = int(E("SEARCH_AFTER_DAYS", "95"))     # 0 = nur von Hand suchen
+SEARCH_BATCH = 5                                     # automatische Suchen je Abgleich, schont die Indexer
 DB = os.path.join(E("DATA_DIR", "/data"), "tdarr-done.db")
 HERE = os.path.dirname(os.path.abspath(__file__))
 DAY = 86400000
@@ -231,6 +238,7 @@ def ep_key(path):
 def connect():
     c = sqlite3.connect(DB, timeout=60)
     c.execute("CREATE TABLE IF NOT EXISTS files(key TEXT PRIMARY KEY, ep TEXT, gone INTEGER, doc TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS searches(ep TEXT PRIMARY KEY, at INTEGER, auto INTEGER, hits INTEGER, error TEXT)")
     return c
 
 
@@ -336,6 +344,175 @@ def sync():
         state.update(running=False, phase="")
 
 
+# ---------- Suche in Sonarr ----------
+jobs, active, lock = queue.Queue(), set(), threading.Lock()
+
+
+class SearchError(Exception):
+    """Liegt an der Folge, nicht an der Verbindung: nicht automatisch wiederholen."""
+
+
+def sonarr(path, data=None):
+    req = urllib.request.Request(f"{SONARR_URL}/api/v3/{path}", json.dumps(data).encode() if data else None,
+                                 {"Content-Type": "application/json", "Accept": "application/json", "X-Api-Key": SONARR_KEY})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def explain_sonarr(e):
+    if isinstance(e, SearchError):
+        return str(e)
+    if isinstance(e, urllib.error.HTTPError):
+        return "Sonarr lehnt den API-Key ab. Stimmt SONARR_API_KEY?" if e.code in (401, 403) else f"Sonarr antwortet mit Fehler {e.code}."
+    if isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError)):
+        return f"Sonarr ist unter {SONARR_URL} nicht erreichbar."
+    return f"Suche fehlgeschlagen ({type(e).__name__})."
+
+
+def find_series(path):
+    """Tdarr und Sonarr sehen andere Pfade, der Serienordner heißt aber gleich."""
+    group = names(path)["group"]
+    parts = path.replace("\\", "/").split("/")
+    parts = parts[:len(parts) - parts[::-1].index(group)]
+
+    def same_tail(s):
+        n = 0
+        for a, b in zip(reversed(parts), reversed(s["path"].replace("\\", "/").rstrip("/").split("/"))):
+            if a != b:
+                break
+            n += 1
+        return n
+    best = max(sonarr("series"), key=same_tail, default=None)
+    if not best or not same_tail(best):
+        raise SearchError(f"Serienordner „{group}“ in Sonarr nicht gefunden.")
+    return best
+
+
+def run_search(paths, whole_season):
+    """-> Zahl der geladenen Releases oder None, wenn Sonarr noch nicht fertig ist."""
+    eps = [names(p) for p in paths]
+    series = find_series(paths[0])
+    if whole_season:
+        cmd = {"name": "SeasonSearch", "seriesId": series["id"], "seasonNumber": eps[0]["season"]}
+    else:
+        want = {(n["season"], e) for n in eps for e in range(n["ep"], (n["ep2"] or n["ep"]) + 1)}
+        ids = [x["id"] for x in sonarr(f"episode?seriesId={series['id']}") if (x["seasonNumber"], x["episodeNumber"]) in want]
+        if not ids:
+            raise SearchError("Folge in Sonarr nicht gefunden.")
+        cmd = {"name": "EpisodeSearch", "episodeIds": ids}
+    cid = sonarr("command", cmd)["id"]
+    end = time.time() + 300
+    while time.time() < end:
+        time.sleep(2)
+        r = sonarr(f"command/{cid}")
+        if r.get("status") in ("failed", "aborted", "cancelled", "orphaned"):
+            raise SearchError("Sonarr konnte die Suche nicht abschließen. Der Grund steht im Sonarr-Log.")
+        if r.get("status") == "completed":
+            m = re.search(r"(\d+) reports? downloaded", r.get("message") or "")
+            return int(m[1]) if m else None
+    return None
+
+
+def enqueue(paths, whole_season, auto):
+    keys = {ep_key(p) for p in paths}
+    with lock:
+        if keys & active:
+            return False
+        active.update(keys)
+    jobs.put((paths, keys, whole_season, auto))
+    return True
+
+
+def search_loop():
+    while True:
+        paths, keys, whole_season, auto = jobs.get()
+        try:
+            hits, error, at = None, None, int(time.time() * 1000)
+            try:
+                hits = run_search(paths, whole_season)
+            except Exception as e:
+                error = explain_sonarr(e)
+                if not isinstance(e, SearchError):
+                    at = 0                                     # Verbindungsproblem: beim nächsten Abgleich erneut
+            print(f"Sonarr-Suche ({'automatisch' if auto else 'von Hand'}) {sorted(keys)}: {error or f'{hits} geladen'}", flush=True)
+            c = connect()
+            try:
+                for k in keys:
+                    c.execute("INSERT INTO searches VALUES(?,?,?,?,?) ON CONFLICT(ep) DO UPDATE SET "
+                              "at=max(at,excluded.at), auto=excluded.auto, hits=excluded.hits, error=excluded.error",
+                              (k, at, int(auto), hits, error))
+                c.commit()
+            finally:
+                c.close()
+        except Exception:
+            traceback.print_exc()
+        finally:
+            with lock:
+                active.difference_update(keys)
+
+
+def due_at(d):
+    limit = d.get("max") or MAX_DAYS
+    if d.get("age") is not None and d.get("report_at"):
+        return d["report_at"] + (limit - d["age"]) * DAY
+    return d["ctime"] + limit * DAY if d["ctime"] else None
+
+
+def search_at(d):
+    """Zeitpunkt der automatischen Suche: SEARCH_AFTER Tage nach Beginn der Wartezeit."""
+    due = due_at(d)
+    return due - ((d.get("max") or MAX_DAYS) - SEARCH_AFTER) * DAY if due and SEARCH_AFTER > 0 else None
+
+
+def waiting(c):
+    for (raw,) in c.execute("SELECT doc FROM files WHERE gone=0"):
+        d = json.loads(raw)
+        if status(d)[0] == "wait" and names(d["path"])["ep"] is not None:
+            yield d
+
+
+def season_key(path):
+    return ep_key(path).rsplit("|", 1)[0]
+
+
+def auto_search():
+    if not SONARR or SEARCH_AFTER <= 0:
+        return
+    c = connect()
+    try:
+        last = dict(c.execute("SELECT ep,at FROM searches"))
+        seasons, now = {}, time.time() * 1000
+        for d in waiting(c):
+            start = search_at(d)
+            # Das Alter im Log ist auf Tage gerundet, daher 2 Tage Spielraum gegen doppelte Suchen.
+            if start and start <= now and last.get(ep_key(d["path"]), 0) < start - 2 * DAY:
+                seasons.setdefault(season_key(d["path"]), []).append(d["path"])
+    finally:
+        c.close()
+    started = 0
+    for paths in seasons.values():
+        if started >= SEARCH_BATCH:
+            break
+        started += enqueue(paths, len(paths) > 1, True)
+
+
+def manual_search(path, whole_season):
+    """-> (HTTP-Code, Antwort)"""
+    if not SONARR:
+        return 400, {"error": "SONARR_URL und SONARR_API_KEY sind nicht gesetzt."}
+    c = connect()
+    try:
+        found = [d["path"] for d in waiting(c)]
+    finally:
+        c.close()
+    if path not in found:
+        return 404, {"error": "Diese Folge wartet nicht mehr auf DTS."}
+    paths = [p for p in found if season_key(p) == season_key(path)] if whole_season else [path]
+    if not enqueue(paths, whole_season, False):
+        return 409, {"error": "Die Suche läuft schon."}
+    return 202, {"ok": True}
+
+
 def explain(e):
     if isinstance(e, urllib.error.HTTPError):
         if e.code in (401, 403):
@@ -354,6 +531,7 @@ def loop():
         else:
             try:
                 sync()
+                auto_search()
             except Exception as e:
                 traceback.print_exc()
                 state["error"] = explain(e)
@@ -364,6 +542,8 @@ def loop():
 def listing():
     c = connect()
     out = []
+    found = {ep: {"at": at, "auto": bool(auto), "hits": hits, "error": err}
+             for ep, at, auto, hits, err in c.execute("SELECT ep,at,auto,hits,error FROM searches")}
     for (raw,) in c.execute("SELECT doc FROM files WHERE gone=0"):
         d = json.loads(raw)
         st, codec, src = status(d)
@@ -372,14 +552,13 @@ def listing():
              "at": (d.get("done_at") or d.get("report_at") or d["first_seen"]) if d["converted"] else (d.get("last") or None),
              "age": d.get("age"), "error": d.get("error"), "queued": d["decision"] == "Queued", **pretty(d["path"])}
         if st == "wait":
-            limit = d.get("max") or MAX_DAYS
-            if d.get("age") is not None and d.get("report_at"):
-                o["due"] = d["report_at"] + (limit - d["age"]) * DAY
-            elif d["ctime"]:
-                o["due"] = d["ctime"] + limit * DAY
+            o["due"] = due_at(d)
+            if o["ep"] is not None:
+                key = ep_key(d["path"])
+                o.update(can_search=SONARR, searching=key in active, search=found.get(key), search_at=search_at(d) if SONARR else None)
         out.append(o)
     c.close()
-    return {"files": out, "sync": state, "only_german": ONLY_GERMAN}
+    return {"files": out, "sync": state, "only_german": ONLY_GERMAN, "sonarr": SONARR}
 
 
 def diagnose():
@@ -439,6 +618,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/sync":
             wake.set()
             self.send(202, {"ok": True})
+        elif self.path == "/api/search":
+            # JSON verlangen: fremde Webseiten können so keine Suche auslösen.
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                return self.send(415, {"error": "JSON erwartet"})
+            try:
+                d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 10000)))
+                path, season = str(d["path"]), d.get("season") is True
+            except (ValueError, KeyError, TypeError):
+                return self.send(400, {"error": "Ungültige Anfrage"})
+            self.send(*manual_search(path, season))
         else:
             self.send(404, {"error": "nicht gefunden"})
 
@@ -449,6 +638,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     connect().close()
     threading.Thread(target=loop, daemon=True).start()
+    threading.Thread(target=search_loop, daemon=True).start()
     port = int(E("PORT", "8095"))
-    print(f"Läuft auf Port {port}, Tdarr: {TDARR_URL or 'nicht gesetzt'}", flush=True)
+    print(f"Läuft auf Port {port}, Tdarr: {TDARR_URL or 'nicht gesetzt'}, Sonarr: {SONARR_URL if SONARR else 'nicht eingerichtet'}", flush=True)
     ThreadingHTTPServer(("", port), Handler).serve_forever()

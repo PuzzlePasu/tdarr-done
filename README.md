@@ -1,6 +1,7 @@
 # Tdarr fertig
 
 Übersicht aller von Tdarr konvertierten Dateien. Greift nur lesend auf Tdarr zu.
+Für Folgen, die auf DTS warten, kann sie in Sonarr eine neue Suche starten, per Knopf oder automatisch.
 
 ## Installation auf Unraid (Terminal)
 
@@ -27,6 +28,9 @@ Danach `http://<UNRAID-IP>:8095` öffnen. IP und API-Key gehören nicht in diese
 | SYNC_MINUTES | 15 | Abstand der Abgleiche |
 | WAIT_DAYS | 100 | wie `maxDays` im Flow |
 | ONLY_GERMAN | true | wie `onlyGerman` im Flow |
+| SONARR_URL | leer | Adresse von Sonarr, z. B. `http://UNRAID-IP:8989` |
+| SONARR_API_KEY | leer | Sonarr > Settings > General |
+| SEARCH_AFTER_DAYS | 95 | nach so vielen Wartetagen einmal automatisch suchen, 0 = nur per Knopf |
 | TARGET_VIDEO / TARGET_AUDIO | av1 / opus | woran eine fertige Datei erkannt wird |
 
 ## Woher die Einordnung kommt
@@ -40,6 +44,11 @@ Fehlt alles, steht die Datei unter „Quelle unbekannt“.
 Passt etwas nicht: `http://<UNRAID-IP>:8095/api/diagnose` zeigt, was Tdarr liefert (enthält Dateinamen, aber keinen API-Key).
 
 Die Seite hat keine Anmeldung und gehört deshalb nur ins Heimnetz.
+
+## Suche in Sonarr
+
+Sonarr lädt nur, was im Profil als Upgrade zählt. Warten mehrere Folgen einer Staffel, sucht die Automatik die ganze Staffel,
+höchstens 5 Suchen je Abgleich. Die Serie wird über den Namen ihres Ordners zugeordnet. Filme werden nicht gesucht.
 
 ## Aktualisieren
 

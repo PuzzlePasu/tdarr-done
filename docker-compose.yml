@@ -13,6 +13,9 @@ services:
       SYNC_MINUTES: "15"
       WAIT_DAYS: "100"         # wie maxDays im Flow
       ONLY_GERMAN: "true"      # wie onlyGerman im Flow
+      SONARR_URL: ""           # z. B. http://UNRAID-IP:8989
+      SONARR_API_KEY: ""
+      SEARCH_AFTER_DAYS: "95"  # 0 = nur per Knopf
     volumes:
       - ./data:/data
     networks: [dockernet]

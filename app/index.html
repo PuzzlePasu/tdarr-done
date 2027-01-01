@@ -51,9 +51,10 @@ h1{font-size:28px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.02em
 .detail p{margin:0 0 6px;overflow-wrap:anywhere}.detail .path{color:var(--soft);font-size:13px;margin:8px 0 0}
 .tracks{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:14px;margin-top:4px}
 .t{background:var(--track);border-radius:3px;padding:1px 7px}.detail .t{background:var(--panel)}.t.good{outline:1.5px solid var(--hd);outline-offset:-1.5px;font-weight:600}
+.find{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;font-size:14px}.find span{flex-basis:100%;color:var(--soft)}.find .btn{min-height:42px}
 .arrow{color:var(--soft);padding:0 3px}
 .empty{background:var(--panel);padding:36px 20px;text-align:center;color:var(--soft)}
-#more{display:block;margin:16px auto}
+#more{display:block;margin:16px auto}#more[hidden]{display:none}
 @media(max-width:720px){#tools{grid-template-columns:1fr 1fr}#tools input{grid-column:1/-1}.row{grid-template-columns:14px 1fr}.row time{grid-column:2;text-align:left}.show{padding:12px}}
 </style></head><body><main>
 <header><div><h1>Tdarr fertig</h1><p id="sync" role="status">Lädt …</p></div><button class="btn" id="refresh">Jetzt abgleichen</button></header>
@@ -73,7 +74,7 @@ const $=i=>document.getElementById(i),DONE=['hd','nohd','unknown'];
 const L={done:'Alle fertigen',hd:'Mit DTS/HD-Ton',nohd:'Ohne DTS',wait:'Wartet auf DTS',due:'Frist abgelaufen',queued:'In Warteschlange',error:'Fehler',unknown:'Quelle unbekannt',skip:'Nicht nötig',all:'Alles'};
 const F={status:'done',q:'',lib:'',codec:'',time:'',view:'shows'};
 new URLSearchParams(location.hash.slice(1)).forEach((v,k)=>{if(k in F)F[k]=v});if(!L[F.status])F.status='done';
-let files=[],onlyGer=true,limit=80,openPath=null,polling=0;
+let files=[],onlyGer=true,limit=80,openPath=null,polling=0,watch=0;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const cn=c=>({dts:'DTS',truehd:'TrueHD',flac:'FLAC',aac:'AAC',ac3:'AC3',eac3:'E-AC3',opus:'Opus',av1:'AV1',hevc:'HEVC',h264:'H.264'}[c]||(c.startsWith('pcm_')?'PCM':c.toUpperCase()));
 const ln=l=>({ger:'DE',deu:'DE',de:'DE',jpn:'JA',ja:'JA',eng:'EN',en:'EN',und:'?'}[l]||l.toUpperCase());
@@ -102,9 +103,19 @@ function note(f){
   if(f.status==='unknown')a.push('Kein Job-Log mehr vorhanden, Ton vorher nicht feststellbar');
   if(f.status==='error')a.push(f.error||'Fehlgeschlagen, Grund steht im Tdarr-Job-Log');
   if(f.old&&f.new)a.push(`${gb(f.old)} auf ${gb(f.new)}`);else if(f.size)a.push(gb(f.size));return a.join(', ')}
+function find(f){
+  if(f.status!=='wait'||f.ep==null)return '';
+  if(!f.can_search)return '<div class="find"><span>Für die Suche fehlen SONARR_URL und SONARR_API_KEY.</span></div>';
+  const s=f.search,a=[];
+  if(f.searching)a.push('Sonarr sucht …');
+  else if(s){if(s.error)a.push('Letzte Suche fehlgeschlagen: '+s.error);
+    else a.push(`${s.auto?'Automatisch gesucht':'Gesucht'} am ${dt(s.at)}: ${s.hits==null?'Ergebnis steht in Sonarr':s.hits?`${s.hits} ${s.hits===1?'Release':'Releases'} geladen`:'nichts Besseres gefunden'}`)}
+  if(!f.searching&&f.search_at>Date.now())a.push(`Automatische Suche am ${dt(f.search_at)}`);
+  const i=files.indexOf(f),x=f.searching?' disabled':'';
+  return `<div class="find">${a.map(t=>`<span>${esc(t)}</span>`).join('')}<button class="btn" data-find="${i}"${x}>Folge suchen</button><button class="btn" data-find="${i}" data-season="1"${x}>Staffel suchen</button></div>`}
 const when=f=>f.at?dt(f.at):'';
-const detail=f=>`<div class="detail ${cls(f)}"><p><strong>${esc(epn(f))} ${esc(f.title)}</strong></p><p>${esc(late(f)?L.due:L[f.status])}${when(f)?', '+when(f):''}</p><p>${esc(note(f))}</p>${flow(f)}<p class="path">${esc(f.path)}</p></div>`;
-const row=f=>`<article class="row"><i class="c ${cls(f)}" title="${L[f.status]}"></i><div><p><strong>${esc(f.group)}</strong> ${esc(epn(f))} ${f.title!==f.group?esc(f.title):''}</p><p class="meta">${esc(note(f))}</p>${flow(f)}</div><time>${when(f)}</time></article>`;
+const detail=f=>`<div class="detail ${cls(f)}"><p><strong>${esc(epn(f))} ${esc(f.title)}</strong></p><p>${esc(late(f)?L.due:L[f.status])}${when(f)?', '+when(f):''}</p><p>${esc(note(f))}</p>${flow(f)}${find(f)}<p class="path">${esc(f.path)}</p></div>`;
+const row=f=>`<article class="row"><i class="c ${cls(f)}" title="${L[f.status]}"></i><div><p><strong>${esc(f.group)}</strong> ${esc(epn(f))} ${f.title!==f.group?esc(f.title):''}</p><p class="meta">${esc(note(f))}</p>${flow(f)}${find(f)}</div><time>${when(f)}</time></article>`;
 function render(){
   const pool=files.filter(base),cnt={};for(const k in L)cnt[k]=pool.filter(f=>inS(f,k)).length;
   $('status').innerHTML=Object.keys(L).filter(k=>cnt[k]||k===F.status||['done','hd','nohd','wait'].includes(k)).map(k=>`<button data-s="${k}" aria-pressed="${k===F.status}">${['done','all'].includes(k)?'':`<i class="c ${k}"></i>`}${L[k]} <b>${cnt[k].toLocaleString('de-DE')}</b></button>`).join('');
@@ -137,13 +148,18 @@ function showSync(s){
   $('sync').textContent=s.running?(s.total?`${s.phase}: ${s.done} von ${s.total}`:s.phase+' …'):s.last_ok?'Abgeglichen am '+new Date(s.last_ok).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'}):'Noch kein Abgleich';
   $('refresh').disabled=s.running;$('error').hidden=!s.error;$('error').textContent=s.error||''}
 async function load(){
-  try{const r=await(await fetch('api/files')).json();files=r.files;onlyGer=r.only_german;showSync(r.sync);options();render();if(r.sync.running)poll()}
+  try{const r=await(await fetch('api/files')).json();files=r.files;onlyGer=r.only_german;showSync(r.sync);options();render();if(r.sync.running)poll();else if(files.some(f=>f.searching)){clearTimeout(watch);watch=setTimeout(load,3000)}}
   catch(e){$('error').hidden=false;$('error').textContent='Die Übersicht antwortet nicht. Läuft der Container noch?'}}
 async function poll(){if(polling)return;polling=1;let n=0;
   for(;;){await new Promise(r=>setTimeout(r,1500));let s;try{s=await(await fetch('api/state')).json()}catch(e){break}showSync(s);if(!s.running)break;if(++n%10===0)break}
   polling=0;load()}
 $('status').onclick=e=>{const b=e.target.closest('button');if(b){F.status=b.dataset.s;limit=80;openPath=null;render()}};
-$('list').onclick=e=>{const b=e.target.closest('.cell');if(b){const p=files[b.dataset.p].path;openPath=openPath===p?null:p;render();document.querySelector(`[data-p="${b.dataset.p}"]`)?.focus({preventScroll:true})}
+async function search(b){
+  const f=files[b.dataset.find];b.disabled=true;let m='';
+  try{const r=await fetch('api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:f.path,season:!!b.dataset.season})});if(!r.ok)m=(await r.json()).error}
+  catch(e){m='Die Übersicht antwortet nicht. Läuft der Container noch?'}
+  await load();if(m){$('error').hidden=false;$('error').textContent=m;$('error').scrollIntoView({block:'center'})}}
+$('list').onclick=e=>{const s=e.target.closest('[data-find]');if(s)return void search(s);const b=e.target.closest('.cell');if(b){const p=files[b.dataset.p].path;openPath=openPath===p?null:p;render();document.querySelector(`[data-p="${b.dataset.p}"]`)?.focus({preventScroll:true})}
   if(e.target.id==='reset'){Object.assign(F,{status:'done',q:'',lib:'',codec:'',time:''});options();render()}};
 for(const k of ['q','lib','codec','time','view'])$(k).addEventListener(k==='q'?'input':'change',e=>{F[k]=e.target.value;limit=80;render()});
 $('clear').onclick=()=>{Object.assign(F,{q:'',lib:'',codec:'',time:''});limit=80;options();render()};
