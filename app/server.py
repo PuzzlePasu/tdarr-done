@@ -20,6 +20,8 @@ SONARR_KEY = E("SONARR_API_KEY", "").strip()
 SONARR = bool(SONARR_URL and SONARR_KEY)
 SEARCH_AFTER = int(E("SEARCH_AFTER_DAYS", "95"))     # 0 = nur von Hand suchen
 SEARCH_BATCH = 5                                     # automatische Suchen je Abgleich, schont die Indexer
+DISCORD = E("DISCORD_WEBHOOK_URL", "").strip()
+NOTIFY_DAYS = int(E("NOTIFY_DAYS", "3"))             # so viele Tage vor Ablauf der Frist melden
 DB = os.path.join(E("DATA_DIR", "/data"), "tdarr-done.db")
 HERE = os.path.dirname(os.path.abspath(__file__))
 DAY = 86400000
@@ -239,6 +241,7 @@ def connect():
     c = sqlite3.connect(DB, timeout=60)
     c.execute("CREATE TABLE IF NOT EXISTS files(key TEXT PRIMARY KEY, ep TEXT, gone INTEGER, doc TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS searches(ep TEXT PRIMARY KEY, at INTEGER, auto INTEGER, hits INTEGER, error TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS notified(ep TEXT PRIMARY KEY, at INTEGER)")
     return c
 
 
@@ -464,10 +467,10 @@ def search_at(d):
     return due - ((d.get("max") or MAX_DAYS) - SEARCH_AFTER) * DAY if due and SEARCH_AFTER > 0 else None
 
 
-def waiting(c):
+def waiting(c, films=False):
     for (raw,) in c.execute("SELECT doc FROM files WHERE gone=0"):
         d = json.loads(raw)
-        if status(d)[0] == "wait" and names(d["path"])["ep"] is not None:
+        if status(d)[0] == "wait" and (films or names(d["path"])["ep"] is not None):
             yield d
 
 
@@ -513,6 +516,79 @@ def manual_search(path, whole_season):
     return 202, {"ok": True}
 
 
+# ---------- Meldung per Discord ----------
+def discord(text):
+    """Ohne eigenen User-Agent weist Discord die Anfrage ab. Die Webhook-Adresse ist geheim und darf in keine Meldung."""
+    req = urllib.request.Request(DISCORD, json.dumps({"content": text, "allowed_mentions": {"parse": []}}).encode(),
+                                 {"Content-Type": "application/json", "User-Agent": "tdarr-done/1.0"})
+    with urllib.request.urlopen(req, timeout=30):
+        pass
+
+
+def explain_discord(e):
+    if isinstance(e, urllib.error.HTTPError):
+        if e.code in (401, 403, 404):
+            return "Discord kennt den Webhook nicht. Stimmt DISCORD_WEBHOOK_URL?"
+        return f"Discord antwortet mit Fehler {e.code}."
+    return f"Discord-Meldung fehlgeschlagen ({type(e).__name__}). Stimmt DISCORD_WEBHOOK_URL?"
+
+
+def plain(text):
+    return re.sub(r"([\\*_~`|>\[\]])", r"\\\1", text)
+
+
+def notify():
+    """Folgen melden, die bald ohne DTS konvertiert werden: je Wartezeit einmal, nach Staffel zusammengefasst."""
+    if not DISCORD:
+        return
+    c = connect()
+    try:
+        last = dict(c.execute("SELECT ep,at FROM notified"))
+        found = {ep: (hits, err) for ep, hits, err in c.execute("SELECT ep,hits,error FROM searches WHERE at>0")}
+        groups, now = {}, time.time() * 1000
+        for d in waiting(c, films=True):
+            key, due = ep_key(d["path"]), due_at(d)
+            start = due - NOTIFY_DAYS * DAY if due else None
+            # Laufende Suche abwarten, dann steht ihr Ergebnis in der Meldung. 2 Tage Spielraum wie bei der Suche.
+            if start and start <= now and last.get(key, 0) < start - 2 * DAY and key not in active:
+                groups.setdefault(season_key(d["path"]), []).append((key, due, pretty(d["path"])))
+        lines = []
+        for eps in groups.values():
+            eps.sort(key=lambda x: x[2]["ep"] or 0)
+            n = eps[0][2]
+            label = f"**{plain(n['group'])[:150]}**"
+            if n["ep"] is not None:
+                label += f" S{n['season']:02d}: " + ", ".join(f"E{x[2]['ep']:02d}" for x in eps[:30])
+                if len(eps) > 30:
+                    label += f" und {len(eps) - 30} weitere"
+            due = min(x[1] for x in eps)
+            text = f"{label}\n{'Frist endet' if due > now else 'Frist abgelaufen'} <t:{int(due / 1000)}:R> (<t:{int(due / 1000)}:d>)"
+            res = [found[x[0]] for x in eps if x[0] in found]
+            if any(hits for hits, _ in res):
+                text += ", Sonarr hat zuletzt etwas geladen"
+            elif res and all(hits == 0 for hits, _ in res):
+                text += ", letzte Suche ohne Treffer"
+            lines.append((text, [x[0] for x in eps]))
+        head = "🔔 **Bald Konvertierung ohne DTS**"
+        while lines:
+            text, keys = head, []
+            while lines and (not keys or len(text) + len(lines[0][0]) < 1900):
+                t, k = lines.pop(0)
+                text += "\n\n" + t
+                keys += k
+            discord(text)
+            c.executemany("INSERT OR REPLACE INTO notified VALUES(?,?)", [(k, int(now)) for k in keys])
+            c.commit()
+            print(f"Discord: {len(keys)} Dateien gemeldet", flush=True)
+            time.sleep(1)
+    except Exception as e:                                     # nicht vermerkt, also neuer Versuch beim nächsten Abgleich
+        msg = explain_discord(e)
+        print(msg, flush=True)
+        state["error"] = state["error"] or msg
+    finally:
+        c.close()
+
+
 def explain(e):
     if isinstance(e, urllib.error.HTTPError):
         if e.code in (401, 403):
@@ -532,6 +608,7 @@ def loop():
             try:
                 sync()
                 auto_search()
+                notify()
             except Exception as e:
                 traceback.print_exc()
                 state["error"] = explain(e)
@@ -558,7 +635,7 @@ def listing():
                 o.update(can_search=SONARR, searching=key in active, search=found.get(key), search_at=search_at(d) if SONARR else None)
         out.append(o)
     c.close()
-    return {"files": out, "sync": state, "only_german": ONLY_GERMAN, "sonarr": SONARR}
+    return {"files": out, "sync": state, "only_german": ONLY_GERMAN, "sonarr": SONARR, "discord": bool(DISCORD)}
 
 
 def diagnose():
@@ -618,6 +695,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/sync":
             wake.set()
             self.send(202, {"ok": True})
+        elif self.path == "/api/discord-test":
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                return self.send(415, {"error": "JSON erwartet"})
+            if not DISCORD:
+                return self.send(400, {"error": "DISCORD_WEBHOOK_URL ist nicht gesetzt."})
+            try:
+                discord(f"✅ Test von Tdarr fertig. Gemeldet wird {NOTIFY_DAYS} Tage vor Ablauf der DTS-Frist.")
+                self.send(200, {"ok": True})
+            except Exception as e:
+                self.send(502, {"error": explain_discord(e)})
         elif self.path == "/api/search":
             # JSON verlangen: fremde Webseiten können so keine Suche auslösen.
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json":

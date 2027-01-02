@@ -52,12 +52,13 @@ h1{font-size:28px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.02em
 .tracks{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:14px;margin-top:4px}
 .t{background:var(--track);border-radius:3px;padding:1px 7px}.detail .t{background:var(--panel)}.t.good{outline:1.5px solid var(--hd);outline-offset:-1.5px;font-weight:600}
 .find{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;font-size:14px}.find span{flex-basis:100%;color:var(--soft)}.find .btn{min-height:42px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
 .arrow{color:var(--soft);padding:0 3px}
 .empty{background:var(--panel);padding:36px 20px;text-align:center;color:var(--soft)}
 #more{display:block;margin:16px auto}#more[hidden]{display:none}
 @media(max-width:720px){#tools{grid-template-columns:1fr 1fr}#tools input{grid-column:1/-1}.row{grid-template-columns:14px 1fr}.row time{grid-column:2;text-align:left}.show{padding:12px}}
 </style></head><body><main>
-<header><div><h1>Tdarr fertig</h1><p id="sync" role="status">Lädt …</p></div><button class="btn" id="refresh">Jetzt abgleichen</button></header>
+<header><div><h1>Tdarr fertig</h1><p id="sync" role="status">Lädt …</p></div><div class="acts"><button class="btn" id="dtest" hidden>Discord testen</button><button class="btn" id="refresh">Jetzt abgleichen</button></div></header>
 <p id="error" hidden></p>
 <div id="bar" aria-hidden="true"></div>
 <div id="status" role="group" aria-label="Status filtern"></div>
@@ -148,7 +149,7 @@ function showSync(s){
   $('sync').textContent=s.running?(s.total?`${s.phase}: ${s.done} von ${s.total}`:s.phase+' …'):s.last_ok?'Abgeglichen am '+new Date(s.last_ok).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'}):'Noch kein Abgleich';
   $('refresh').disabled=s.running;$('error').hidden=!s.error;$('error').textContent=s.error||''}
 async function load(){
-  try{const r=await(await fetch('api/files')).json();files=r.files;onlyGer=r.only_german;showSync(r.sync);options();render();if(r.sync.running)poll();else if(files.some(f=>f.searching)){clearTimeout(watch);watch=setTimeout(load,3000)}}
+  try{const r=await(await fetch('api/files')).json();files=r.files;onlyGer=r.only_german;$('dtest').hidden=!r.discord;showSync(r.sync);options();render();if(r.sync.running)poll();else if(files.some(f=>f.searching)){clearTimeout(watch);watch=setTimeout(load,3000)}}
   catch(e){$('error').hidden=false;$('error').textContent='Die Übersicht antwortet nicht. Läuft der Container noch?'}}
 async function poll(){if(polling)return;polling=1;let n=0;
   for(;;){await new Promise(r=>setTimeout(r,1500));let s;try{s=await(await fetch('api/state')).json()}catch(e){break}showSync(s);if(!s.running)break;if(++n%10===0)break}
@@ -165,5 +166,10 @@ for(const k of ['q','lib','codec','time','view'])$(k).addEventListener(k==='q'?'
 $('clear').onclick=()=>{Object.assign(F,{q:'',lib:'',codec:'',time:''});limit=80;options();render()};
 $('more').onclick=()=>{limit+=80;render()};
 $('refresh').onclick=async()=>{$('refresh').disabled=true;await fetch('api/sync',{method:'POST'}).catch(()=>{});poll()};
+$('dtest').onclick=async()=>{const b=$('dtest');b.disabled=true;let m='';
+  try{const r=await fetch('api/discord-test',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)m=(await r.json()).error}
+  catch(e){m='Die Übersicht antwortet nicht. Läuft der Container noch?'}
+  if(m){$('error').hidden=false;$('error').textContent=m}
+  b.textContent=m?'Discord testen':'Test gesendet';setTimeout(()=>{b.textContent='Discord testen';b.disabled=false},3000)};
 load();setInterval(()=>{if(!document.hidden&&!polling)load()},120000);
 </script></body></html>

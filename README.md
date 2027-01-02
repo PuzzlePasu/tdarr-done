@@ -31,6 +31,8 @@ Danach `http://<UNRAID-IP>:8095` öffnen. IP und API-Key gehören nicht in diese
 | SONARR_URL | leer | Adresse von Sonarr, z. B. `http://UNRAID-IP:8989` |
 | SONARR_API_KEY | leer | Sonarr > Settings > General |
 | SEARCH_AFTER_DAYS | 95 | nach so vielen Wartetagen einmal automatisch suchen, 0 = nur per Knopf |
+| DISCORD_WEBHOOK_URL | leer | Webhook des Discord-Kanals für Meldungen. Geheim halten |
+| NOTIFY_DAYS | 3 | so viele Tage vor Ablauf der Frist melden |
 | TARGET_VIDEO / TARGET_AUDIO | av1 / opus | woran eine fertige Datei erkannt wird |
 
 ## Woher die Einordnung kommt
@@ -49,6 +51,11 @@ Die Seite hat keine Anmeldung und gehört deshalb nur ins Heimnetz.
 
 Sonarr lädt nur, was im Profil als Upgrade zählt. Warten mehrere Folgen einer Staffel, sucht die Automatik die ganze Staffel,
 höchstens 5 Suchen je Abgleich. Die Serie wird über den Namen ihres Ordners zugeordnet. Filme werden nicht gesucht.
+
+## Meldung per Discord
+
+Kurz vor Ablauf der Frist meldet die Übersicht Folgen und Filme, die noch keinen HD-Ton haben, einmal je Wartezeit.
+Den Webhook legst du in Discord unter Kanal bearbeiten > Integrationen > Webhooks an. Der Knopf „Discord testen“ prüft ihn.
 
 ## Aktualisieren
 

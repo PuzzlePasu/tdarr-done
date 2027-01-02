@@ -16,6 +16,8 @@ services:
       SONARR_URL: ""           # z. B. http://UNRAID-IP:8989
       SONARR_API_KEY: ""
       SEARCH_AFTER_DAYS: "95"  # 0 = nur per Knopf
+      DISCORD_WEBHOOK_URL: ""  # geheim halten
+      NOTIFY_DAYS: "3"         # Tage vor Ablauf der Frist
     volumes:
       - ./data:/data
     networks: [dockernet]
